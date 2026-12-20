@@ -6,11 +6,23 @@ from dataclasses import dataclass
 from datetime import timedelta
 import logging
 
+from homeassistant.config_entries import ConfigEntry
+from homeassistant.const import CONF_SCAN_INTERVAL
 from homeassistant.core import HomeAssistant
-from homeassistant.helpers.update_coordinator import DataUpdateCoordinator, UpdateFailed
+from homeassistant.helpers.update_coordinator import (
+    DataUpdateCoordinator,
+    UpdateFailed,
+)
 
 from .api import CbrApi, CbrApiError
-from .const import DOMAIN
+from .const import (
+    CONF_CURRENCY,
+    DEFAULT_SCAN_INTERVAL,
+    DOMAIN,
+    MAX_SCAN_INTERVAL,
+    MIN_SCAN_INTERVAL,
+)
+from .rates_cache import RatesCache
 
 _LOGGER = logging.getLogger(__name__)
 
@@ -24,26 +36,49 @@ class RateData:
     date: str
 
 
+def entry_scan_interval(entry: ConfigEntry) -> int:
+    raw = entry.options.get(
+        CONF_SCAN_INTERVAL,
+        entry.data.get(CONF_SCAN_INTERVAL, DEFAULT_SCAN_INTERVAL),
+    )
+    try:
+        interval = int(raw)
+    except (TypeError, ValueError):
+        return DEFAULT_SCAN_INTERVAL
+    return max(MIN_SCAN_INTERVAL, min(interval, MAX_SCAN_INTERVAL))
+
+
 class KursometrCoordinator(DataUpdateCoordinator):
+    """Один координатор на валюту; HTTP-запросы дедуплицируются через RatesCache."""
+
     def __init__(
         self,
         hass: HomeAssistant,
         api: CbrApi,
-        currency: str,
-        scan_interval: int,
+        cache: RatesCache,
+        entry: ConfigEntry,
     ):
         super().__init__(
             hass,
             logger=_LOGGER,
-            name=f"{DOMAIN} {currency}",
-            update_interval=timedelta(seconds=scan_interval),
+            config_entry=entry,
+            name=f"{DOMAIN} {entry.data[CONF_CURRENCY]}",
+            update_interval=timedelta(seconds=entry_scan_interval(entry)),
         )
         self.api = api
-        self.currency = currency
+        self.cache = cache
+        self.currency: str = entry.data[CONF_CURRENCY]
+
+    def update_scan_interval(self, entry: ConfigEntry) -> None:
+        """Меняем период без перезагрузки записи (сенсоры не сбрасываются)."""
+        self.currency = entry.data[CONF_CURRENCY]
+        self.update_interval = timedelta(seconds=entry_scan_interval(entry))
 
     async def _async_update_data(self) -> RateData:
         try:
-            rates = await self.api.async_get_rates()
+            # Кэш отдаёт свежие данные без сети, если их уже получил
+            # координатор другой валюты.
+            rates = await self.cache.async_get(self.api)
         except CbrApiError as err:
             raise UpdateFailed(str(err)) from err
 

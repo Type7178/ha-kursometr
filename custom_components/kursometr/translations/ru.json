@@ -31,5 +31,12 @@
     "error": {
       "invalid_interval": "Нужно от 10 до 86400 секунд."
     }
+  },
+  "entity": {
+    "sensor": {
+      "rate": {
+        "name": "Курс валюты"
+      }
+    }
   }
 }
