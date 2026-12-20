@@ -36,7 +36,7 @@ async def test_setup_creates_sensor_with_attributes(hass):
         assert await hass.config_entries.async_setup(entry.entry_id)
         await hass.async_block_till_done()
 
-    assert entry.entry_id in hass.data[DOMAIN]
+    assert entry.entry_id in hass.data[DOMAIN]["entries"]
 
     state = hass.states.get("sensor.kurs_usd")
     assert state is not None
@@ -74,7 +74,7 @@ async def test_unload_removes_coordinator(hass):
 
     assert await hass.config_entries.async_unload(entry.entry_id)
     await hass.async_block_till_done()
-    assert entry.entry_id not in hass.data[DOMAIN]
+    assert entry.entry_id not in hass.data[DOMAIN]["entries"]
 
 
 async def test_options_change_reloads_coordinator(hass):
@@ -92,5 +92,5 @@ async def test_options_change_reloads_coordinator(hass):
         )
         await hass.async_block_till_done()
 
-    coordinator = hass.data[DOMAIN][entry.entry_id]
+    coordinator = hass.data[DOMAIN]["entries"][entry.entry_id]
     assert coordinator.update_interval.total_seconds() == 60
